@@ -1,0 +1,249 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Avançado - Impacto da IA na Vida Acadêmica</title>
+
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body{margin:0;font-family:Segoe UI,Arial;background:#f3f5f8}
+header{background:linear-gradient(135deg,#16324f,#275d8c);color:white;padding:25px}
+main{padding:20px}
+.card{background:white;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);margin-bottom:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.kpi{background:white;border-radius:12px;padding:15px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.kpi h2{margin:0;color:#1f4e79}
+select,input{padding:8px}
+.insight{background:#eef6ff;border-left:5px solid #1f4e79;padding:12px;margin-top:8px}
+ul{line-height:1.6}
+</style>
+</head>
+<body>
+
+<header>
+<h1>Impacto da IA na Educação Superior</h1>
+<p>Dashboard Analítico para Pesquisa Acadêmica e Psicologia Educacional</p>
+</header>
+
+<main>
+
+<div class="card">
+<h2>Carregar Base</h2>
+<input type="file" id="csvFile" accept=".csv">
+<p>Selecione o arquivo ai_student_impact_dataset.csv</p>
+</div>
+
+<div class="card">
+<h2>Filtros</h2>
+<select id="major"><option value="">Todos os cursos</option></select>
+<select id="year"><option value="">Todos os anos</option></select>
+<select id="policy"><option value="">Todas as políticas</option></select>
+</div>
+
+<div class="kpis">
+<div class="kpi"><small>Alunos</small><h2 id="kpiStudents">-</h2></div>
+<div class="kpi"><small>GPA Médio Final</small><h2 id="kpiGpa">-</h2></div>
+<div class="kpi"><small>Retenção Média</small><h2 id="kpiRetention">-</h2></div>
+<div class="kpi"><small>Ansiedade Média</small><h2 id="kpiAnxiety">-</h2></div>
+</div>
+
+<div class="grid">
+<div class="card"><h3>Burnout</h3><canvas id="burnout"></canvas></div>
+<div class="card"><h3>GPA Antes x Depois</h3><canvas id="gpa"></canvas></div>
+<div class="card"><h3>Ansiedade por Curso</h3><canvas id="anxiety"></canvas></div>
+<div class="card"><h3>Retenção de Conhecimento</h3><canvas id="retention"></canvas></div>
+</div>
+
+<div class="card">
+<h2>Grupos de Maior Vulnerabilidade</h2>
+<div id="riskGroups"></div>
+</div>
+
+<div class="card">
+<h2>Grupos de Menor Vulnerabilidade</h2>
+<div id="safeGroups"></div>
+</div>
+
+<div class="card">
+<h2>Análise para Psicologia</h2>
+<div id="psychology"></div>
+</div>
+
+<div class="card">
+<h2>Pontos de Atenção Institucionais</h2>
+<ul>
+<li>Dependência elevada de IA associada a menor retenção de conhecimento.</li>
+<li>Monitorar estudantes com ansiedade elevada e alto risco de burnout.</li>
+<li>Desenvolver alfabetização em IA ao invés de simples proibição.</li>
+<li>Estimular habilidades de prompt para uso crítico da tecnologia.</li>
+<li>Acompanhar diferenças entre áreas acadêmicas.</li>
+</ul>
+</div>
+
+</main>
+
+<script>
+let raw=[];
+let charts=[];
+
+document.getElementById('csvFile').addEventListener('change',e=>{
+ const file=e.target.files[0];
+ Papa.parse(file,{
+  header:true,
+  dynamicTyping:true,
+  complete:(r)=>{
+    raw=r.data.filter(x=>x.Student_ID);
+    initFilters();
+    render();
+  }
+ });
+});
+
+function initFilters(){
+ fill('major','Major_Category');
+ fill('year','Year_of_Study');
+ fill('policy','Institutional_Policy');
+}
+
+function fill(id,col){
+ const s=document.getElementById(id);
+ if(s.options.length===1){
+   [...new Set(raw.map(r=>r[col]))].sort().forEach(v=>{
+      let o=document.createElement('option');
+      o.value=v;o.textContent=v;
+      s.appendChild(o);
+   });
+ }
+ s.onchange=render;
+}
+
+function dataFiltered(){
+ return raw.filter(r=>
+ (!major.value || r.Major_Category===major.value) &&
+ (!year.value || r.Year_of_Study===year.value) &&
+ (!policy.value || r.Institutional_Policy===policy.value)
+ );
+}
+
+function avg(arr,col){
+ return arr.reduce((a,b)=>a+(+b[col]||0),0)/arr.length;
+}
+
+function render(){
+ const d=dataFiltered();
+ if(!d.length) return;
+
+ document.getElementById('kpiStudents').textContent=d.length.toLocaleString();
+ document.getElementById('kpiGpa').textContent=avg(d,'Post_Semester_GPA').toFixed(2);
+ document.getElementById('kpiRetention').textContent=avg(d,'Skill_Retention_Score').toFixed(1);
+ document.getElementById('kpiAnxiety').textContent=avg(d,'Anxiety_Level_During_Exams').toFixed(1);
+
+ charts.forEach(c=>c.destroy());
+ charts=[];
+
+ const burnout={Low:0,Medium:0,High:0};
+ d.forEach(x=>burnout[x.Burnout_Risk_Level]++);
+
+ charts.push(new Chart(burnoutCanvas(),{
+ type:'doughnut',
+ data:{labels:Object.keys(burnout),datasets:[{data:Object.values(burnout)}]}
+ }));
+
+ charts.push(new Chart(gpaCanvas(),{
+ type:'bar',
+ data:{
+ labels:['Antes','Depois'],
+ datasets:[{data:[avg(d,'Pre_Semester_GPA'),avg(d,'Post_Semester_GPA')]}]
+ }
+ }));
+
+ const majors={};
+ d.forEach(r=>{
+  if(!majors[r.Major_Category]) majors[r.Major_Category]={a:0,r:0,n:0};
+  majors[r.Major_Category].a+=r.Anxiety_Level_During_Exams;
+  majors[r.Major_Category].r+=r.Skill_Retention_Score;
+  majors[r.Major_Category].n++;
+ });
+
+ charts.push(new Chart(anxietyCanvas(),{
+ type:'bar',
+ data:{
+  labels:Object.keys(majors),
+  datasets:[{
+   data:Object.values(majors).map(v=>v.a/v.n)
+  }]
+ }
+ }));
+
+ charts.push(new Chart(retCanvas(),{
+ type:'bar',
+ data:{
+ labels:Object.keys(majors),
+ datasets:[{
+  data:Object.values(majors).map(v=>v.r/v.n)
+ }]
+ }
+ }));
+
+ buildInsights(d);
+}
+
+function burnoutCanvas(){return document.getElementById('burnout');}
+function gpaCanvas(){return document.getElementById('gpa');}
+function anxietyCanvas(){return document.getElementById('anxiety');}
+function retCanvas(){return document.getElementById('retention');}
+
+function buildInsights(d){
+
+ const groups={};
+
+ d.forEach(r=>{
+   const k=r.Major_Category+" | "+r.Year_of_Study;
+   if(!groups[k]) groups[k]={n:0,anx:0,ret:0,burn:0,dep:0};
+   groups[k].n++;
+   groups[k].anx+=r.Anxiety_Level_During_Exams;
+   groups[k].ret+=r.Skill_Retention_Score;
+   groups[k].dep+=r.Perceived_AI_Dependency;
+   groups[k].burn+= (r.Burnout_Risk_Level==="High"?3:r.Burnout_Risk_Level==="Medium"?2:1);
+ });
+
+ const ranking=Object.entries(groups).map(([g,v])=>({
+   grupo:g,
+   score:(v.anx/v.n)+(v.dep/v.n)+(v.burn/v.n)-((v.ret/v.n)/40)
+ }));
+
+ ranking.sort((a,b)=>b.score-a.score);
+
+ document.getElementById('riskGroups').innerHTML =
+ '<ol>'+ranking.slice(0,5).map(x=>'<li>'+x.grupo+'</li>').join('')+'</ol>';
+
+ document.getElementById('safeGroups').innerHTML =
+ '<ol>'+ranking.slice(-5).reverse().map(x=>'<li>'+x.grupo+'</li>').join('')+'</ol>';
+
+ document.getElementById('psychology').innerHTML=`
+ <div class="insight">
+ <strong>Leitura Psicológica:</strong><br>
+ O relatório cruza ansiedade, burnout, retenção de conhecimento e dependência percebida de IA.
+ Os grupos listados como mais vulneráveis apresentam maior probabilidade de esgotamento emocional,
+ menor retenção de aprendizagem e maior dependência tecnológica.
+ </div>
+ <div class="insight">
+ <strong>Aplicações para estudantes de Psicologia:</strong>
+ <ul>
+ <li>Investigar mecanismos de dependência cognitiva em ferramentas generativas.</li>
+ <li>Analisar fatores protetivos associados à retenção de conhecimento.</li>
+ <li>Comparar impacto da IA entre áreas acadêmicas.</li>
+ <li>Avaliar efeitos de políticas institucionais sobre saúde mental.</li>
+ <li>Estudar relação entre ansiedade acadêmica e terceirização cognitiva.</li>
+ </ul>
+ </div>`;
+}
+</script>
+
+</body>
+</html>

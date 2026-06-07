@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relatório de Impacto da IA em Estudantes</title>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f5f7fa;margin:0}
+header{background:#1f4e79;color:#fff;padding:20px}
+main{padding:20px}
+.card{background:#fff;border-radius:10px;padding:15px;margin:12px 0;box-shadow:0 2px 6px rgba(0,0,0,.1)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:15px}
+canvas{max-height:320px}
+select{padding:8px;margin:4px}
+</style>
+</head>
+<body>
+<header>
+<h1>Relatório Analítico: Impacto da IA em Estudantes</h1>
+<p>HTML consome diretamente o CSV (dados não embutidos no HTML).</p>
+</header>
+<main>
+<div class="card">
+<h2>Filtros de Segmentação</h2>
+<select id="major"><option value="">Todos os cursos</option></select>
+<select id="year"><option value="">Todos os anos</option></select>
+<select id="policy"><option value="">Todas as políticas</option></select>
+</div>
+
+<div class="grid">
+<div class="card"><h3>Burnout por Nível</h3><canvas id="burnout"></canvas></div>
+<div class="card"><h3>GPA Médio (Antes x Depois)</h3><canvas id="gpa"></canvas></div>
+</div>
+
+<div class="card">
+<h2>Grupos que Mais Sofrem com Uso da IA</h2>
+<div id="worst"></div>
+</div>
+
+<div class="card">
+<h2>Grupos que Menos Sofrem</h2>
+<div id="best"></div>
+</div>
+
+<div class="card">
+<h2>Pontos de Atenção para Psicologia</h2>
+<ul>
+<li>Monitorar dependência percebida de IA e ansiedade em avaliações.</li>
+<li>Investigar relação entre retenção de conhecimento e uso intensivo de IA.</li>
+<li>Acompanhar grupos com alto burnout e baixa retenção.</li>
+<li>Avaliar impacto das políticas institucionais sobre bem-estar.</li>
+</ul>
+</div>
+
+<script>
+const CSV_FILE='ai_student_impact_dataset.csv';
+let raw=[];
+
+function load(){
+ Papa.parse(CSV_FILE,{
+  download:true,header:true,dynamicTyping:true,
+  complete:(r)=>{
+   raw=r.data.filter(x=>x.Student_ID);
+   initFilters();
+   render();
+  }
+ });
+}
+
+function initFilters(){
+ const fill=(id,col)=>{
+  const s=document.getElementById(id);
+  [...new Set(raw.map(r=>r[col]))].sort().forEach(v=>{
+   const o=document.createElement('option');o.value=v;o.textContent=v;s.appendChild(o);
+  });
+  s.onchange=render;
+ };
+ fill('major','Major_Category');
+ fill('year','Year_of_Study');
+ fill('policy','Institutional_Policy');
+}
+
+function filtered(){
+ return raw.filter(r=>
+ (!major.value||r.Major_Category==major.value) &&
+ (!year.value||r.Year_of_Study==year.value) &&
+ (!policy.value||r.Institutional_Policy==policy.value));
+}
+
+let charts=[];
+function render(){
+ const d=filtered();
+ charts.forEach(c=>c.destroy()); charts=[];
+
+ const burnout={Low:0,Medium:0,High:0};
+ d.forEach(x=>burnout[x.Burnout_Risk_Level]++);
+ charts.push(new Chart(document.getElementById('burnout'),{
+  type:'bar',
+  data:{labels:Object.keys(burnout),datasets:[{data:Object.values(burnout)}]}
+ }));
+
+ const pre=d.reduce((a,b)=>a+b.Pre_Semester_GPA,0)/d.length;
+ const post=d.reduce((a,b)=>a+b.Post_Semester_GPA,0)/d.length;
+ charts.push(new Chart(document.getElementById('gpa'),{
+  type:'bar',
+  data:{labels:['Antes','Depois'],datasets:[{data:[pre,post]}]}
+ }));
+
+ const groups={};
+ d.forEach(r=>{
+   const k=r.Major_Category;
+   if(!groups[k]) groups[k]={n:0,burn:0,anx:0,ret:0};
+   groups[k].n++;
+   groups[k].burn += r.Burnout_Risk_Level==='High'?3:r.Burnout_Risk_Level==='Medium'?2:1;
+   groups[k].anx += r.Anxiety_Level_During_Exams;
+   groups[k].ret += r.Skill_Retention_Score;
+ });
+
+ const scores=Object.entries(groups).map(([k,v])=>({
+   grupo:k,
+   score:(v.burn/v.n)+(v.anx/v.n)-((v.ret/v.n)/50)
+ }));
+ scores.sort((a,b)=>b.score-a.score);
+
+ document.getElementById('worst').innerHTML =
+   '<ol>'+scores.slice(0,3).map(x=>`<li>${x.grupo}</li>`).join('')+'</ol>';
+ document.getElementById('best').innerHTML =
+   '<ol>'+scores.slice(-3).reverse().map(x=>`<li>${x.grupo}</li>`).join('')+'</ol>';
+}
+load();
+</script>
+</main>
+</body>
+</html>
